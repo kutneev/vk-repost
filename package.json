@@ -1,0 +1,17 @@
+{
+  "name": "vk-repost",
+  "version": "1.0.0",
+  "description": "Telegram channel to VK community autoposting service",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.18.3"
+  }
+}
