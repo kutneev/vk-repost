@@ -5,7 +5,11 @@ const port = process.env.PORT || 3000;
 const vkToken = process.env.VK_TOKEN;
 const vkGroupId = process.env.VK_GROUP_ID;
 const telegramSecret = process.env.TELEGRAM_SECRET;
+const linkedInAccessToken = process.env.LINKEDIN_ACCESS_TOKEN;
+const linkedInAuthorUrn = process.env.LINKEDIN_AUTHOR_URN;
+const linkedInVersion = process.env.LINKEDIN_VERSION || '202605';
 const vkApiVersion = '5.199';
+const linkedInMaxTextLength = 3000;
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -39,12 +43,22 @@ app.post('/telegram', async (req, res) => {
       return res.sendStatus(200);
     }
 
-    await postToVk({
-      text,
-      messageId: post.message_id
-    });
+    try {
+      await postToVk({
+        text,
+        messageId: post.message_id
+      });
+    } catch (error) {
+      console.error('VK API error', error);
+    }
+
+    try {
+      await postToLinkedIn({ text });
+    } catch (error) {
+      console.error('LinkedIn API error', error);
+    }
   } catch (error) {
-    console.error('VK API error', error);
+    console.error('Telegram webhook error', error);
   }
 
   res.sendStatus(200);
@@ -104,4 +118,63 @@ async function postToVk({ text, messageId }) {
   console.log('posted to VK with post_id', payload.response?.post_id);
 }
 
-export { app, cleanText };
+async function postToLinkedIn({ text }) {
+  if (text.length > linkedInMaxTextLength) {
+    console.log('skipped LinkedIn: text too long', { length: text.length });
+    return;
+  }
+
+  if (!linkedInAccessToken || !linkedInAuthorUrn) {
+    throw new Error('LINKEDIN_ACCESS_TOKEN and LINKEDIN_AUTHOR_URN are required');
+  }
+
+  const response = await fetch('https://api.linkedin.com/rest/posts', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${linkedInAccessToken}`,
+      'LinkedIn-Version': linkedInVersion,
+      'X-Restli-Protocol-Version': '2.0.0',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      author: linkedInAuthorUrn,
+      commentary: text,
+      visibility: 'PUBLIC',
+      distribution: {
+        feedDistribution: 'MAIN_FEED',
+        targetEntities: [],
+        thirdPartyDistributionChannels: []
+      },
+      lifecycleState: 'PUBLISHED',
+      isReshareDisabledByAuthor: false
+    })
+  });
+
+  const responseText = await response.text();
+  const postId = response.headers.get('x-restli-id') || response.headers.get('location');
+  const payload = parseJson(responseText);
+
+  if (response.status !== 201) {
+    console.error('LinkedIn API error', {
+      status: response.status,
+      body: payload || responseText
+    });
+    return;
+  }
+
+  console.log('posted to LinkedIn with id', postId || payload?.id || payload);
+}
+
+function parseJson(value) {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+export { app, cleanText, postToLinkedIn, postToVk };
